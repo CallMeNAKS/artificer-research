@@ -1,0 +1,10 @@
+# Keep local notebook exports and build artifacts out of the public repository.
+*
+!/.gitignore
+!/README.md
+!/preview.html
+!/artificer-research/
+!/artificer-research/module.json
+!/artificer-research/notebook.js
+!/artificer-research/notebook.css
+!/artificer-research/notebook.hbs
