@@ -433,7 +433,7 @@
                 ${!item.checked && plan ? ` · ${remainingText(remaining)}` : ""}</span>
               <div class="ar-actions">
                 <button type="button" class="ar-small" data-ar="task-journal" data-id="${address}">Журнал</button>
-                ${canEdit ? `<button type="button" class="ar-small" data-ar="new-entry" data-task-id="${address}">+ Время</button>` : ""}
+                ${canEdit ? `<button type="button" class="ar-small" data-ar="add-hour" data-task-id="${address}">+1 час</button>` : ""}
               </div>
             </div>
             ${progressMarkup(spent, plan, `Время подзадачи: ${item.text}`)}
@@ -461,10 +461,7 @@
           <option value="" ${filter === "" ? "selected" : ""}>Общая работа</option>
           ${taskOptions(project.items, filter)}
         </select>
-        ${canEdit ? `<div class="ar-actions" aria-label="Быстрая запись времени">
-          <button type="button" class="ar-small" data-ar="new-entry" ${address} data-minutes="30">+ 30 мин</button>
-          <button type="button" class="ar-small" data-ar="new-entry" ${address} data-minutes="60">+ 1 ч</button>
-        </div>` : ""}
+        ${canEdit ? `<button type="button" class="ar-small" data-ar="add-hour" ${address}>+1 час</button>` : ""}
       </div>
       ${visible.length ? `<ol class="ar-list">${visible.map((entry) => `
         <li class="ar-entry">
@@ -822,10 +819,20 @@
       })(updated));
     }
 
-    function editEntry(project, entry, minutes = 0, taskId = "") {
+    function writeEntry(project, details, entryId) {
+      if (project.status === "archived") throw new RangeError("Проект в архиве. Сначала верни его в работу.");
+      if (details.taskId && !project.items.some((item) => item.id === details.taskId)) {
+        throw new RangeError("Подзадача больше не доступна. Открой запись заново.");
+      }
+      checkEntry(details);
+      if (entryId) Object.assign(findRecord(project.entries, entryId), details);
+      else project.entries.unshift({ id: newId(), createdAt: Date.now(), ...details });
+    }
+
+    function editEntry(project, entry, taskId = "") {
       const selectedTask = entry ? entry.taskId : taskId;
       showEditor(entry ? "Править запись" : "Запись в журнал", `
-        ${durationFields("Потраченное время", entry?.minutes ?? minutes)}
+        ${durationFields("Потраченное время", entry?.minutes ?? 0)}
         <label>Куда учесть время <select name="task">
           <option value="">Общая работа по проекту</option>
           ${taskOptions(project.items, selectedTask)}
@@ -849,14 +856,7 @@
           outcome: values.get("outcome"),
           reference: readReference(values.get("reference")),
         };
-        checkEntry(details);
-        updateProject(project.id, (current) => {
-          if (details.taskId && !current.items.some((item) => item.id === details.taskId)) {
-            throw new RangeError("Подзадача больше не доступна. Открой запись заново.");
-          }
-          if (entry) Object.assign(findRecord(current.entries, entry.id), details);
-          else current.entries.unshift({ id: newId(), createdAt: Date.now(), ...details });
-        })(updated);
+        updateProject(project.id, (current) => writeEntry(current, details, entry?.id))(updated);
       });
     }
 
@@ -1039,7 +1039,7 @@
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-ar]");
       if (!button || pending) return;
-      const { ar, id, minutes, taskId } = button.dataset;
+      const { ar, id, taskId = "" } = button.dataset;
       const project = projects.find((project) => project.id === selectedId);
       switch (ar) {
         case "filter":
@@ -1106,8 +1106,17 @@
           button.closest(".ar-condition-edit").remove();
           editorFields.querySelector("[data-ar=add-condition]").focus();
           break;
+        case "add-hour":
+          void save(updateProject(selectedId, (current) => {
+            writeEntry(current, { minutes: 60, taskId, session: "", note: "", outcome: "", reference: "" });
+          }), {
+            next: () => queueMicrotask(() => {
+              detail.querySelector(`[data-ar=add-hour][data-task-id="${CSS.escape(taskId)}"]`)?.focus();
+            }),
+          });
+          break;
         case "new-entry":
-          editEntry(project, undefined, Number(minutes ?? 0), taskId);
+          editEntry(project, undefined, taskId);
           break;
         case "edit-entry":
           editEntry(project, findRecord(project.entries, id));
@@ -1356,7 +1365,21 @@
     ui.notifications.info(playerId ? "Доступ к лаборатории выдан." : "Назначение снято.");
   }
 
-  function sheetButton(doc, { label, icon, text, action }) {
+  function sheetAction(label, icon, action) {
+    return {
+      label, icon,
+      onClick: async () => {
+        try {
+          await action();
+        } catch (error) {
+          console.error(TITLE, error);
+          ui.notifications.error(`${label}: ${error.message}`);
+        }
+      },
+    };
+  }
+
+  function sheetButton(doc, { label, icon, onClick }) {
     const button = doc.createElement("button");
     button.type = "button";
     button.title = label;
@@ -1365,16 +1388,12 @@
     glyph.className = icon;
     glyph.setAttribute("aria-hidden", "true");
     button.append(glyph);
-    if (text) button.append(` ${text}`);
     button.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
       button.disabled = true;
       try {
-        await action();
-      } catch (error) {
-        console.error(TITLE, error);
-        ui.notifications.error(`${label}: ${error.message}`);
+        await onClick();
       } finally {
         button.disabled = false;
       }
@@ -1382,27 +1401,29 @@
     return button;
   }
 
+  function addNotebookControls(sheet, controls) {
+    const actor = sheet.actor;
+    if (!game.user.isGM || !isWorldCharacter(actor)) return;
+    if (hasAccess(actor)) controls.push(sheetAction("Моя лаборатория", ICON, () => openNotebook(actor)));
+    if (!canManageAccess()) return;
+    controls.push(sheetAction("Доступ к лаборатории", "fa-solid fa-user-gear", () => configureAccess(actor)));
+    const player = assignedOwner(actor);
+    if (player && player.id !== game.user.id && hasAccess(actor, player.id)) {
+      controls.push(sheetAction(`Посмотреть лабораторию: ${player.name}`, "fa-solid fa-eye",
+        () => openNotebook(actor, player.id)));
+    }
+  }
+
   function renderSheetActions(sheet) {
     const actor = sheet.actor;
     const header = sheet.window?.header;
     if (!header) return;
     header.querySelector(".ar-sheet-actions")?.remove();
-    if (!isWorldCharacter(actor)) return;
+    if (!isWorldCharacter(actor) || assignedOwner(actor)?.id !== game.user.id) return;
     const doc = header.ownerDocument;
     const actions = doc.createElement("div");
     actions.className = "ar-sheet-actions";
-    if (canManageAccess()) actions.append(sheetButton(doc, {
-      label: "Доступ к лаборатории", icon: "fa-solid fa-user-gear", action: () => configureAccess(actor),
-    }));
-    if (hasAccess(actor)) actions.append(sheetButton(doc, {
-      label: TITLE, icon: ICON, text: "Лаборатория", action: () => openNotebook(actor),
-    }));
-    const player = canManageAccess() ? assignedOwner(actor) : null;
-    if (player && player.id !== game.user.id && hasAccess(actor, player.id)) actions.append(sheetButton(doc, {
-      label: `Посмотреть лабораторию: ${player.name}`, icon: "fa-solid fa-eye",
-      action: () => openNotebook(actor, player.id),
-    }));
-    if (!actions.childElementCount) return;
+    actions.append(sheetButton(doc, sheetAction(TITLE, ICON, () => openNotebook(actor))));
     const close = sheet.window.close;
     if (close && header.contains(close)) close.before(actions);
     else header.append(actions);
@@ -1424,6 +1445,7 @@
     });
   });
 
+  Hooks.on("getHeaderControlsActorSheetV2", addNotebookControls);
   Hooks.on("renderActorSheetV2", renderSheetActions);
   Hooks.on("updateActor", (_actor, changes) => {
     if ("ownership" in changes) refreshAccess();
