@@ -39,17 +39,11 @@
   min-width: 0;
 }
 
-.ar-sheet-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-}
-
-.ar-sheet-actions button {
-  width: auto;
-  padding-inline: 5px;
-  font-size: 12px;
+[data-tab-contents-for="artificer-research-laboratory"] > .ar-notebook {
+  padding: 8px;
+  overflow: auto;
+  min-width: 0;
+  max-height: 100%;
 }
 
 .ar-notebook {
@@ -338,4 +332,242 @@
 
 @container (max-width: 320px) {
   .ar-notebook .ar-add-item { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Full-width Tidy 5e laboratory */
+.tidy5e-sheet.application.actor.character:has(.actor-tabs [data-tab-id="artificer-research-laboratory"][aria-selected="true"]):not(:has(.actor-tabs [data-tab-id]:not([data-tab-id="artificer-research-laboratory"])[aria-selected="true"]))
+  :is(.tabs-row > .sidebar-toggle, .main-content > [data-tidy-sheet-part="sidebar-container"]) {
+  display: none;
+}
+
+/* Compact laboratory controls inside a Tidy 5e character sheet. */
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] > .ar-notebook {
+  --ar-compact-edge: #64594a;
+  --ar-compact-surface: #292726;
+  --ar-compact-brass: #e4c992;
+  padding: clamp(5px, 1.4vw, 10px);
+  border-radius: 9px;
+  max-height: none;
+  background: #1d1b1b;
+  container-name: ar-sheet-lab;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-workspace {
+  min-height: 0;
+  grid-template-columns: minmax(168px, 28%) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-sidebar {
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--ar-compact-edge);
+  border-radius: 8px;
+  background: linear-gradient(155deg, #302a27, #242222 75%);
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook h1 {
+  font: 700 25px/1.05 var(--ar-heading);
+  letter-spacing: 0.015em;
+  color: #f3e7d0;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook h2 {
+  font: 700 19px/1.15 var(--ar-heading);
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button {
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--ar-compact-edge);
+  border-radius: 6px;
+  background: var(--ar-compact-surface);
+  color: #f0e9dd;
+  font: 600 12px/1.22 "Roboto", "Segoe UI", sans-serif;
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button:hover:not(:disabled) {
+  border-color: var(--ar-compact-brass);
+  background: #38312a;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button:focus-visible {
+  outline: 2px solid var(--ar-compact-brass);
+  outline-offset: 2px;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button.ar-primary {
+  background: #285d56;
+  border-color: #7fb0a3;
+  color: #f0fff9;
+  font-weight: 700;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button.ar-primary:hover:not(:disabled) {
+  background: #357269;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button[aria-pressed="true"] {
+  border-color: #b69a64;
+  background: #413528;
+  color: #ffe9ba;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook button[aria-pressed="true"]:hover:not(:disabled) {
+  background: #4a3c2c;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook :is(.ar-filters, .ar-tabs) {
+  gap: 4px;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-notebook .ar-filters button {
+  min-height: 26px;
+  border-radius: 999px;
+  padding-inline: 8px;
+  font-size: 11px;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-project-tools > button {
+  width: 100%;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-detail {
+  padding: 9px;
+  border: 1px solid #554b40;
+  border-radius: 8px;
+  background: #242222;
+}
+
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-message:empty,
+.tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-projects:not(:has(.ar-project)) {
+  display: none;
+}
+
+@container ar-sheet-lab (max-width: 690px) {
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-sidebar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-sidebar > :not(.ar-plan-toggle, .ar-project-tools) {
+    grid-column: 1 / -1;
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-project-tools {
+    display: contents;
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-project-tools > .ar-primary {
+    grid-column: auto;
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-sidebar:not(:has(.ar-project-tools)) > .ar-plan-toggle {
+    grid-column: 1 / -1;
+  }
+
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-projects {
+    grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+    max-height: 7rem;
+    overflow: auto;
+  }
+}
+
+@container ar-sheet-lab (max-width: 310px) {
+  .tidy5e-sheet.application.actor [data-tab-contents-for="artificer-research-laboratory"] .ar-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Time logging directly from the overall plan. */
+.ar-plan-task-time {
+  grid-column: 1 / -1;
+  padding: 5px 8px;
+  border: 1px solid var(--ar-border);
+  border-radius: 6px;
+}
+.ar-plan-task-time summary { cursor: pointer; color: var(--ar-gold); }
+.ar-plan-task-time > ul { margin-top: 6px; }
+.ar-plan-task-time-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.ar-plan-task-time-row > span { min-width: 0; overflow-wrap: anywhere; }
+.ar-plan-task-time-row small { display: block; }
+.ar-notebook .ar-plan-time-add { margin-top: 2px; white-space: nowrap; }
+
+/* Overall plan: one project per card, with explicit controls on every row. */
+.ar-plan-list { gap: 10px; }
+.ar-plan-card {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--ar-border);
+  border-radius: 8px;
+  background: var(--ar-field);
+}
+.ar-plan-card-header, .ar-plan-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ar-plan-card-header { justify-content: space-between; }
+.ar-plan-card-header > .ar-plan-identity { flex: 1 1 180px; }
+.ar-plan-card-header h3 { margin-bottom: 3px; }
+.ar-plan-card-actions { min-width: 0; }
+.ar-plan-card-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ar-plan-card-metrics > div { padding: 6px 8px; border-radius: 5px; background: var(--ar-panel); }
+.ar-plan-card .ar-plan-task-time { padding: 7px; }
+.ar-plan-task-time h3, .ar-plan-tools summary { color: var(--ar-gold); }
+.ar-plan-tools summary { cursor: pointer; }
+.ar-plan-tools label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ar-plan-card .ar-plan-task-time-row { padding-block: 4px; }
+.ar-plan-card .ar-plan-task-time-row + .ar-plan-task-time-row { border-top: 1px solid var(--ar-border); }
+.ar-plan-task-name { min-width: 0; }
+.ar-plan-task-name > strong { overflow-wrap: anywhere; }
+.ar-notebook .ar-plan-card .ar-plan-time-add { white-space: normal; }
+@container (max-width: 430px) {
+  .ar-plan-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+}
+@container (max-width: 290px) {
+  .ar-plan-card-actions, .ar-plan-card-metrics, .ar-plan-card .ar-plan-task-time-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Actual time as a percentage of the plan, shown before each title. */
+.ar-completion-percent {
+  display: inline-flex;
+  min-width: 3.2em;
+  min-height: 1.55em;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  padding-inline: .35em;
+  border: 1px solid #85704e;
+  border-radius: 6px;
+  background: #383026;
+  color: #ffe5af;
+  font: 700 11px/1.2 "Roboto", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ar-completion-percent.ar-completion-done { border-color: #629a8e; background: #264f4a; color: #dff4ef; }
+.ar-project-title-line, .ar-plan-task-title-line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.ar-plan-task-title-line > strong, .ar-project-title-line > strong { min-width: 0; }
+.ar-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ar-completion-percent.ar-completion-over { border-color: #bf8660; background: #482d26; color: #ffd5b5; }
+
+/* Quick time controls for the same project or subtask. */
+.ar-plan-task-actions, .ar-quick-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ar-plan-task-actions { justify-content: flex-end; min-width: 0; }
+.ar-notebook .ar-quick-hours button { white-space: nowrap; }
+@container (max-width: 430px) {
+  .ar-plan-card-actions > .ar-quick-hours { grid-column: 1 / -1; }
+  .ar-plan-card .ar-plan-task-time-row { grid-template-columns: minmax(0, 1fr); }
+  .ar-plan-task-actions { justify-content: flex-start; }
 }

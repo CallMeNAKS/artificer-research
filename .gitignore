@@ -8,3 +8,5 @@
 !/artificer-research/notebook.js
 !/artificer-research/notebook.css
 !/artificer-research/notebook.hbs
+!/tests/
+!/tests/header-access.test.cjs

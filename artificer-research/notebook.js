@@ -192,6 +192,7 @@
         }
         const reference = readReference(field(entry.reference ?? "", 500));
         const record = { minutes, taskId, note, outcome, reference, session: field(entry.session ?? "", 80) };
+        if (isQuickHour({ ...record, quickHour: entry.quickHour })) record.quickHour = true;
         checkEntry(record);
         if (entry.createdAt !== undefined) {
           if (!Number.isSafeInteger(entry.createdAt) || Math.abs(entry.createdAt) > 8.64e15) {
@@ -328,30 +329,101 @@
     </div>`;
   }
 
-  function planRowsMarkup(projects, budget) {
+  function timePercent(spent, plan) {
+    return plan > 0 ? Math.round(100 * spent / plan) : null;
+  }
+
+  function completionBadge(percent) {
+    const text = percent === null ? "—" : `${percent}%`;
+    const label = percent === null ? "Время не запланировано" : `Использовано времени: ${text}`;
+    return `<span class="ar-completion-percent${percent > 100 ? " ar-completion-over" : percent === 100 ? " ar-completion-done" : ""}"
+      title="${label}"><span class="ar-visually-hidden">${label}</span><span aria-hidden="true">${text}</span></span>`;
+  }
+
+  function isQuickHour(entry) {
+    return entry.quickHour === true && entry.minutes === 60 &&
+      !entry.note && !entry.session && !entry.outcome && !entry.reference;
+  }
+
+  function quickHourIndex(project, taskId) {
+    return project.entries.findIndex((entry) => (entry.taskId ?? "") === taskId && isQuickHour(entry));
+  }
+
+  function removeQuickHour(project, taskId) {
+    if (project.status === "archived") throw new RangeError("Проект в архиве.");
+    const index = quickHourIndex(project, taskId);
+    if (index < 0) throw new RangeError("На этой строке нет быстрой записи, которую можно отменить.");
+    project.entries.splice(index, 1);
+  }
+
+  function quickHourButtons(project, item = null) {
+    const id = escape(project.id);
+    const taskId = item?.id ?? "";
+    const target = escape(item?.text ?? project.title);
+    const data = `data-id="${id}" data-task-id="${escape(taskId)}"`;
+    const disabled = quickHourIndex(project, taskId) < 0 ? " disabled" : "";
+    return `<span class="ar-quick-hours">
+      <button type="button" class="ar-small" data-ar="plan-quick-hour" ${data} aria-label="Добавить 1 час: ${target}">+1 час</button>
+      <button type="button" class="ar-small" data-ar="plan-undo-hour" ${data}${disabled}
+        title="Отменить последний час, добавленный быстрой кнопкой" aria-label="Отменить быстрый час: ${target}">−1 час</button>
+    </span>`;
+  }
+
+  function planTimeButton(project, item = null) {
+    const text = item ? "Записать время" : "Записать время в проект";
+    const label = `Записать время: ${item?.text ?? project.title}`;
+    return `<button type="button" class="${item ? "ar-small" : "ar-primary"} ar-plan-time-add" data-ar="plan-add-time"
+      data-id="${escape(project.id)}" data-task-id="${escape(item?.id ?? "")}" aria-label="${escape(label)}">${text}</button>`;
+  }
+
+  function planTaskTimeMarkup(project, tasks, canLog) {
+    return `<section class="ar-plan-task-time">
+      <h3>Подзадачи <span class="ar-muted">· ${tasks.length}</span></h3>
+      ${tasks.length ? `<ul class="ar-list">
+        ${tasks.map(({ item, spent, plan }) => `
+          <li class="ar-plan-task-time-row">
+            <div class="ar-plan-task-name">
+              <div class="ar-plan-task-title-line">${completionBadge(timePercent(spent, plan))}<strong>${escape(item.text)}</strong></div>
+              <small class="ar-muted">${item.checked ? "Готово" : "Не завершена"} · Записано: ${duration(spent)}</small>
+            </div>
+            ${canLog ? `<div class="ar-plan-task-actions">${planTimeButton(project, item)}${quickHourButtons(project, item)}</div>` : ""}
+          </li>`).join("")}
+      </ul>` : '<p class="ar-muted">Подзадач пока нет. Их можно добавить, открыв проект.</p>'}
+    </section>`;
+  }
+
+  function planRowsMarkup(projects, budget, canEdit) {
     return projects.map((project) => {
       const { spent, plan, checked, tasks } = projectSummary(project);
+      const canLog = canEdit && project.status !== "archived";
       return `
-        <li class="ar-plan-row${project.status === "archived" ? " ar-plan-archived" : ""}">
-          <div class="ar-plan-identity">
-            ${coverImage(project, "ar-plan-thumb") || '<span class="ar-plan-thumb ar-plan-icon" aria-hidden="true">⚗</span>'}
-            <div class="ar-plan-project">
-              <button type="button" class="ar-plan-link" data-ar="plan-project" data-id="${escape(project.id)}">${escape(project.title)}</button>
-              ${badge(project.status)}
+        <li class="ar-plan-card${project.status === "archived" ? " ar-plan-card-archived" : ""}">
+          <header class="ar-plan-card-header">
+            <div class="ar-plan-identity">
+              ${completionBadge(timePercent(spent, plan))}
+              ${coverImage(project, "ar-plan-thumb") || '<span class="ar-plan-thumb ar-plan-icon" aria-hidden="true">⌘</span>'}
+              <div><h3>${escape(project.title)}</h3>${badge(project.status)}</div>
+            </div>
+            <div class="ar-plan-card-actions">
+              <button type="button" data-ar="plan-project" data-id="${escape(project.id)}"
+                aria-label="Открыть проект: ${escape(project.title)}">Открыть проект</button>
+              ${canLog ? planTimeButton(project) + quickHourButtons(project) : ""}
+            </div>
+          </header>
+          <div class="ar-plan-card-metrics">
+            <div class="ar-plan-metric">
+              <span class="ar-muted">Время: факт / план</span>
+              <strong>${duration(spent)} <small>/ ${plan ? duration(plan) : "без плана"}</small></strong>
+              ${progressMarkup(spent, plan, `Время проекта: ${project.title}`)}
+            </div>
+            <div class="ar-plan-metric">
+              <span class="ar-muted">Подзадачи выполнены</span>
+              <strong>${checked} из ${project.items.length}</strong>
+              ${progressMarkup(checked, project.items.length, `Подзадачи проекта: ${project.title}`)}
             </div>
           </div>
-          <div class="ar-plan-metric ar-plan-completion">
-            <span class="ar-muted">Подзадачи</span>
-            <strong>${project.items.length ? `${checked} из ${project.items.length}` : "Нет подзадач"}</strong>
-            ${progressMarkup(checked, project.items.length, `Выполнение подзадач: ${project.title}`)}
-          </div>
-          <div class="ar-plan-metric">
-            <span class="ar-muted">Время · факт / план</span>
-            <strong>${duration(spent)} <small>/ ${plan ? duration(plan) : "Без плана"}</small></strong>
-            ${progressMarkup(spent, plan, `Время проекта: ${project.title}`)}
-            ${plan ? `<span class="ar-muted">Остаток плана: ${duration(Math.max(plan - spent, 0))}</span>` : ""}
-          </div>
-          ${nextTasksMarkup(project, tasks, budget)}
+          ${planTaskTimeMarkup(project, tasks, canLog)}
+          ${budget !== null ? nextTasksMarkup(project, tasks, budget) : ""}
         </li>`;
     }).join("");
   }
@@ -360,27 +432,19 @@
     return `
       <header class="ar-overview ar-plan-heading">
         <h2>Общий план</h2>
-        <p class="ar-muted">Состояние всех проектов, выполнение подзадач и учёт времени.</p>
-        <dl class="ar-plan-summary">
-          <div><dt>Проекты</dt><dd>${projects.length}</dd></div>
-          <div><dt>В работе</dt><dd>${projects.filter((project) => project.status === "active").length}</dd></div>
-          <div><dt>Завершено</dt><dd>${projects.filter((project) => project.status === "done").length}</dd></div>
-          <div><dt>Учтено времени</dt><dd>${duration(projects.reduce((sum, project) => sum + elapsed(project.entries), 0))}</dd></div>
-        </dl>
+        <p class="ar-muted">${canEdit ? "Записывай время кнопкой рядом с проектом или нужной подзадачей." : "Здесь видно время и прогресс проектов и подзадач."}</p>
       </header>
       ${projects.length ? `
-        <div class="ar-plan-tools">
-          <div class="ar-row">
-            <h3>Что делать дальше?</h3>
-            <label>Свободное время, мин
-              <input class="ar-time-budget" type="number" min="1" max="${MAX_MINUTES}" step="1" value="${budget ?? ""}" placeholder="Например, 60">
-            </label>
-          </div>
-          <p class="ar-muted">Без лимита виден первый доступный шаг каждого проекта. С лимитом — все шаги с оценкой, которые в него укладываются.</p>
-        </div>
-        <ul class="ar-list ar-plan-list">${planRowsMarkup(projects, budget)}</ul>` : `
+        <details class="ar-plan-tools"${budget !== null ? " open" : ""}>
+          <summary>Подобрать подзадачи по времени</summary>
+          <label>Доступно минут
+            <input class="ar-time-budget" type="number" min="1" max="${MAX_MINUTES}" step="1" value="${budget ?? ""}" placeholder="Например, 60">
+          </label>
+          <p class="ar-muted">Покажем, какие шаги укладываются в это время.</p>
+        </details>
+        <ul class="ar-list ar-plan-list">${planRowsMarkup(projects, budget, canEdit)}</ul>` : `
         <section class="ar-section ar-empty">
-          <p>${canEdit ? "Пока нет проектов. Создай первый, чтобы начать учёт." : "В этом журнале пока нет проектов."}</p>
+          <p>Пока нет проектов.</p>
           ${canEdit ? '<button type="button" class="ar-primary" data-ar="new-project">+ Новый проект</button>' : ""}
         </section>`}`;
   }
@@ -551,12 +615,26 @@
     </div>`;
   }
 
+  // A Foundry actor sheet is already a form. Parse our own forms in a
+  // detached template so the HTML parser does not strip their opening tags.
+  function setNotebookMarkup(element, markup) {
+    const template = element.ownerDocument.createElement("template");
+    template.innerHTML = markup;
+    element.replaceChildren(template.content);
+  }
+
+  const notebookListeners = new WeakMap();
+
   function mountNotebook(root, store) {
+    notebookListeners.get(root)?.abort();
+    const listeners = new AbortController();
+    notebookListeners.set(root, listeners);
+    const onNotebook = (name, callback) => root.addEventListener(name, callback, { signal: listeners.signal });
     const canEdit = Boolean(store.update);
     const viewOptions = { canEdit, canOpenReference: Boolean(store.openReference) };
     root.className = "ar-notebook";
     root.lang = "ru";
-    root.innerHTML = `
+    setNotebookMarkup(root, `
       <div class="ar-workspace">
         <aside class="ar-sidebar" aria-label="Проекты лаборатории">
           <div class="ar-identity">
@@ -594,7 +672,7 @@
             <button type="submit" class="ar-primary">Сохранить</button>
           </div>
         </form>
-      </dialog>`;
+      </dialog>`);
 
     const search = root.querySelector(".ar-search");
     const sidebar = root.querySelector(".ar-projects");
@@ -666,13 +744,16 @@
         button.setAttribute("aria-pressed", String(button.dataset.id === filter));
       }
 
-      sidebar.innerHTML = visible.map((project) => `
+      sidebar.innerHTML = visible.map((project) => {
+        const { spent, plan } = projectSummary(project);
+        return `
         <button type="button" class="ar-project" data-ar="select" data-id="${escape(project.id)}" aria-pressed="${project === selected}">
-          <strong>${escape(project.title)}</strong>
+          <span class="ar-project-title-line">${completionBadge(timePercent(spent, plan))}<strong>${escape(project.title)}</strong></span>
           <span class="ar-row">${badge(project.status)} <span>${duration(elapsed(project.entries))}</span></span>
-        </button>`).join("") || '<p class="ar-muted">Проектов нет.</p>';
+        </button>`;
+      }).join("") || '<p class="ar-muted">Проектов нет.</p>';
       if (onPlan) detail.innerHTML = planMarkup(projects, budget, canEdit);
-      else if (selected) detail.innerHTML = detailMarkup(selected, section, entryFilter, viewOptions);
+      else if (selected) setNotebookMarkup(detail, detailMarkup(selected, section, entryFilter, viewOptions));
       else detail.innerHTML = `
         <section class="ar-section ar-empty">
           <h2>${projects.length ? "Нет подходящих проектов" : "С чего начнём?"}</h2>
@@ -825,8 +906,11 @@
         throw new RangeError("Подзадача больше не доступна. Открой запись заново.");
       }
       checkEntry(details);
-      if (entryId) Object.assign(findRecord(project.entries, entryId), details);
-      else project.entries.unshift({ id: newId(), createdAt: Date.now(), ...details });
+      if (entryId) {
+        const existing = findRecord(project.entries, entryId);
+        Object.assign(existing, details);
+        delete existing.quickHour;
+      } else project.entries.unshift({ id: newId(), createdAt: Date.now(), ...details });
     }
 
     function editEntry(project, entry, taskId = "") {
@@ -972,7 +1056,7 @@
       }
       target.removeAttribute("aria-invalid");
       budget = target.value ? target.valueAsNumber : null;
-      detail.querySelector(".ar-plan-list").innerHTML = planRowsMarkup(projects, budget);
+      detail.querySelector(".ar-plan-list").innerHTML = planRowsMarkup(projects, budget, canEdit);
     });
 
     dialog.addEventListener("cancel", (event) => {
@@ -980,8 +1064,10 @@
     });
     dialog.addEventListener("keydown", (event) => event.stopPropagation());
 
-    root.addEventListener("submit", (event) => {
+    onNotebook("submit", (event) => {
+      if (event.target !== editor && !event.target.matches(".ar-add-item")) return;
       event.preventDefault();
+      event.stopPropagation();
       if (pending || !canEdit) return;
       const values = new FormData(event.target);
       if (event.target === editor) {
@@ -1000,7 +1086,8 @@
       }
     });
 
-    root.addEventListener("change", (event) => {
+    onNotebook("change", (event) => {
+      event.stopPropagation();
       if (event.target.matches(".ar-entry-filter")) {
         entryFilter = event.target.value;
         render();
@@ -1036,9 +1123,11 @@
       }));
     });
 
-    root.addEventListener("click", (event) => {
+    onNotebook("click", (event) => {
       const button = event.target.closest("button[data-ar]");
-      if (!button || pending) return;
+      if (!button || !root.contains(button) || pending) return;
+      event.preventDefault();
+      event.stopPropagation();
       const { ar, id, taskId = "" } = button.dataset;
       const project = projects.find((project) => project.id === selectedId);
       switch (ar) {
@@ -1050,6 +1139,22 @@
           onPlan = true;
           render();
           break;
+        case "plan-quick-hour":
+        case "plan-undo-hour": {
+          if (!canEdit) break;
+          void save(updateProject(id, (current) => {
+            if (ar === "plan-undo-hour") removeQuickHour(current, taskId);
+            else writeEntry(current, { minutes: 60, taskId, session: "", note: "", outcome: "", reference: "", quickHour: true });
+          }), { next: () => queueMicrotask(() => {
+            detail.querySelector(`[data-ar=plan-quick-hour][data-id="${CSS.escape(id)}"][data-task-id="${CSS.escape(taskId)}"]`)?.focus();
+          }) });
+          break;
+        }
+        case "plan-add-time": {
+          const target = projects.find((item) => item.id === id);
+          if (canEdit && target && target.status !== "archived") editEntry(target, undefined, taskId);
+          break;
+        }
         case "plan-project":
         case "plan-task":
           openProject(projects.find((project) => project.id === id));
@@ -1088,9 +1193,9 @@
           if (canEdit) exportProjects();
           break;
         case "import-legacy":
-          showEditor("Перенести прежние исследования?", `
-            <p>Личный журнал из предыдущей версии будет привязан к этому персонажу.
-            Уже созданные здесь карточки сохранятся.</p>`, () => {},
+          showEditor("Скопировать личные записи в общую лабораторию?", `
+            <p>Копии увидят все, кто может полностью открыть лист этого персонажа.
+            Личные оригиналы останутся без изменений.</p>`, () => {},
           { label: "Перенести", update: store.importLegacy });
           break;
         case "edit-item":
@@ -1108,7 +1213,7 @@
           break;
         case "add-hour":
           void save(updateProject(selectedId, (current) => {
-            writeEntry(current, { minutes: 60, taskId, session: "", note: "", outcome: "", reference: "" });
+            writeEntry(current, { minutes: 60, taskId, session: "", note: "", outcome: "", reference: "", quickHour: true });
           }), {
             next: () => queueMicrotask(() => {
               detail.querySelector(`[data-ar=add-hour][data-task-id="${CSS.escape(taskId)}"]`)?.focus();
@@ -1213,33 +1318,40 @@
     return actor?.type === "character" && game.actors?.get(actor.id) === actor;
   }
 
-  function selectedPlayer(actor) {
-    return game.settings.get(MODULE_ID, ACCESS)[actor.id];
+  const TAB_ID = "artificer-research-laboratory";
+  const SHARED_FLAG = "actorNotebook";
+  const NOTEBOOK_ROOT = '<section data-ar-notebook></section>';
+  const TIDY_MODULE = "tidy5e-sheet";
+  const sharedWrites = new Map();
+  let tidyApi;
+
+  function laboratoryEnabled(actor) {
+    if (!isWorldCharacter(actor)) return false;
+    const grant = game.settings.get(MODULE_ID, ACCESS)[actor.id];
+    // An old per-player grant implies the character was already assigned a lab.
+    return grant === true || (typeof grant === "string" && grant.length > 0) ||
+      (Array.isArray(grant) && grant.length > 0);
   }
 
-  function assignedOwner(actor) {
-    const user = game.users.get(selectedPlayer(actor));
-    return user && actor.testUserPermission(user, "OWNER") ? user : null;
+  function hasAccess(actor) {
+    return laboratoryEnabled(actor) && (game.user.isGM || actor.testUserPermission(game.user, "OBSERVER"));
   }
 
-  function hasAccess(actor, ownerId = game.user.id) {
-    if (!isWorldCharacter(actor) || !actor.testUserPermission(game.user, "OWNER")) return false;
-    if (ownerId === game.user.id) return game.user.isGM || selectedPlayer(actor) === ownerId;
-    return canManageAccess() && assignedOwner(actor)?.id === ownerId;
+  function canEditLaboratory(actor) {
+    return hasAccess(actor) && actor.canUserModify(game.user, "update");
   }
 
-  function requireAccess(actor, ownerId) {
-    if (!hasAccess(actor, ownerId)) throw new RangeError("Журнал недоступен этому аккаунту.");
+  function requireAccess(actor) {
+    if (!hasAccess(actor)) throw new RangeError("Лаборатория недоступна для этого персонажа.");
   }
 
-  async function openFoundryReference(actor, uuid, ownerId) {
-    requireAccess(actor, ownerId);
+  async function openFoundryReference(actor, uuid) {
+    requireAccess(actor);
     const target = await foundry.utils.fromUuid(uuid);
-    requireAccess(actor, ownerId);
+    requireAccess(actor);
     if (!referenceTypes.has(target?.documentName)) {
-      throw new RangeError("Предмет или запись журнала не найдены либо недоступны.");
+      throw new RangeError("Предмет или журнал не найдены либо недоступны.");
     }
-
     const isPage = target.documentName === "JournalEntryPage";
     const sheet = isPage ? target.parent?.sheet : target.sheet;
     if (!sheet || !(isPage ? sheet.isPageVisible(target) : sheet.isVisible)) {
@@ -1252,19 +1364,58 @@
     return game.user.isGM && game.user.can("SETTINGS_MODIFY");
   }
 
-  function updateNotebook(actor, change) {
-    return updateSetting(NOTEBOOK, (state) => {
-      requireAccess(actor);
-      state.characters ??= {};
-      const projects = state.characters[actor.id] ??= [];
-      change(projects, state);
-      checkCovers(Object.values(state.characters).flat());
-      return projects;
-    });
+  function readNotebook(actor) {
+    requireAccess(actor);
+    const projects = actor.getFlag(MODULE_ID, SHARED_FLAG);
+    return Array.isArray(projects) ? projects : [];
   }
 
-  function notebookId(actor, ownerId) {
-    return `${MODULE_ID}-${actor.id}-${ownerId}`;
+  function updateNotebook(actor, change) {
+    const next = (sharedWrites.get(actor.id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      if (!canEditLaboratory(actor)) throw new RangeError("Нет прав на изменение лаборатории.");
+      const projects = structuredClone(readNotebook(actor));
+      change(projects);
+      checkCovers(projects);
+      await actor.setFlag(MODULE_ID, SHARED_FLAG, projects);
+      return projects;
+    });
+    sharedWrites.set(actor.id, next);
+    const clear = () => { if (sharedWrites.get(actor.id) === next) sharedWrites.delete(actor.id); };
+    next.then(clear, clear);
+    return next;
+  }
+
+  function mountActorNotebook(root, actor) {
+    if (!root || !hasAccess(actor)) return;
+    const oldProjects = () => {
+      const legacy = game.settings.get(MODULE_ID, NOTEBOOK);
+      return [...(legacy.characters?.[actor.id] ?? []), ...(legacy.projects ?? [])];
+    };
+    const store = {
+      label: `Лаборатория персонажа «${actor.name}»`,
+      read: () => readNotebook(actor),
+      openReference: (uuid) => openFoundryReference(actor, uuid),
+    };
+    if (canEditLaboratory(actor)) {
+      store.update = (change) => updateNotebook(actor, change);
+      store.hasLegacy = () => {
+        const known = new Set(readNotebook(actor).map((project) => project.id));
+        return oldProjects().some((project) => !known.has(project.id));
+      };
+      store.importLegacy = () => updateNotebook(actor, (projects) => {
+        const known = new Set(projects.map((project) => project.id));
+        for (const project of oldProjects()) {
+          if (known.has(project.id)) continue;
+          projects.push(structuredClone(project));
+          known.add(project.id);
+        }
+      });
+    }
+    mountNotebook(root, store);
+  }
+
+  function notebookId(actor) {
+    return `${MODULE_ID}-${actor.id}`;
   }
 
   class ResearchNotebook extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -1278,99 +1429,58 @@
       notebook: { template: `modules/${MODULE_ID}/notebook.hbs` },
     };
 
-    constructor(actor, ownerId) {
-      const ownerName = game.users.get(ownerId)?.name;
-      const suffix = ownerId === game.user.id ? "" : ` · ${ownerName}`;
-      super({ id: notebookId(actor, ownerId), window: { title: `${TITLE} — ${actor.name}${suffix}` } });
+    constructor(actor) {
+      super({ id: notebookId(actor), window: { title: `${TITLE} - ${actor.name}` } });
       this.actor = actor;
-      this.ownerId = ownerId;
     }
 
     _canRender(options) {
-      requireAccess(this.actor, this.ownerId);
-      return super._canRender(options);
+      return hasAccess(this.actor) && super._canRender(options);
     }
 
     async _onRender(context, options) {
       await super._onRender(context, options);
-      const { actor, ownerId } = this;
-      const own = ownerId === game.user.id;
-      const readState = () => {
-        requireAccess(actor, ownerId);
-        if (own) return game.settings.get(MODULE_ID, NOTEBOOK);
-        return game.settings.storage.get("world").getSetting(`${MODULE_ID}.${NOTEBOOK}`, ownerId)?.value;
-      };
-      const store = {
-        label: own ? `Журнал персонажа · ${actor.name}` : `Журнал «${game.users.get(ownerId)?.name ?? ""}» · Просмотр`,
-        read: () => readState()?.characters?.[actor.id] ?? [],
-        openReference: (uuid) => openFoundryReference(actor, uuid, ownerId),
-      };
-      if (own) {
-        store.hasLegacy = () => Boolean(readState().projects?.length);
-        store.update = (change) => updateNotebook(actor, change);
-        store.importLegacy = () => updateNotebook(actor, (projects, state) => {
-          const known = new Set(projects.map((project) => project.id));
-          projects.push(...(state.projects ?? []).filter((project) => !known.has(project.id)));
-          state.projects = [];
-        });
-      }
-      mountNotebook(this.element.querySelector("[data-ar-notebook]"), store);
+      mountActorNotebook(this.element.querySelector("[data-ar-notebook]"), this.actor);
     }
   }
 
-  async function openNotebook(actor, ownerId = game.user.id) {
-    requireAccess(actor, ownerId);
-    const current = foundry.applications.instances.get(notebookId(actor, ownerId));
+  async function openNotebook(actor) {
+    requireAccess(actor);
+    const current = foundry.applications.instances.get(notebookId(actor));
     if (current) {
       if (current.minimized) await current.maximize();
-      if (ownerId !== game.user.id) await current.render();
       current.bringToFront();
       return;
     }
-    await new ResearchNotebook(actor, ownerId).render({ force: true });
+    await new ResearchNotebook(actor).render({ force: true });
   }
 
-  async function configureAccess(actor) {
+  async function toggleLaboratory(actor) {
     if (!canManageAccess() || !isWorldCharacter(actor)) return;
-    const assigned = selectedPlayer(actor);
-    const owners = game.users.filter((user) => actor.testUserPermission(user, "OWNER"));
-    const values = await DialogV2.input({
-      window: { title: `Доступ к лаборатории — ${actor.name}` },
-      position: { width: 450 },
-      content: `
-        <p>Выбери один аккаунт с правами владельца этого персонажа. Ведущий сохраняет доступ к своей лаборатории и может просматривать журнал назначенного аккаунта.</p>
-        <div class="form-group">
-          <label for="ar-player-${escape(actor.id)}">Кому выдать доступ</label>
-          <select id="ar-player-${escape(actor.id)}" name="player">
-            <option value="">Без назначения игрока</option>
-            ${owners.map((user) => `<option value="${escape(user.id)}" ${user.id === assigned ? "selected" : ""}>
-              ${escape(user.name)}${user.isGM ? " (ведущий)" : ""}
-            </option>`).join("")}
-          </select>
-        </div>`,
-      ok: { label: "Применить" },
+    const enabled = !laboratoryEnabled(actor);
+    const label = enabled ? "Выдать лабораторию" : "Убрать лабораторию";
+    const confirmed = await DialogV2.confirm({
+      window: { title: `${label} — ${actor.name}` },
+      content: enabled
+        ? "<p>Вкладку увидят все, кто может полностью открыть лист этого персонажа. Владельцы смогут редактировать общий журнал.</p>"
+        : "<p>Вкладка исчезнет для всех. Записи сохранятся и снова станут доступны, если вернуть лабораторию.</p>",
+      rejectClose: false,
     });
-    if (!values) return;
-    const playerId = values.player;
-    if (typeof playerId !== "string") throw new Error("Не удалось прочитать выбранный аккаунт.");
+    if (!confirmed) return;
     await updateSetting(ACCESS, (grants) => {
-      if (!canManageAccess() || !isWorldCharacter(actor)) throw new Error("Недостаточно прав для настройки доступа.");
-      const player = game.users.get(playerId);
-      if (playerId && (!player || !actor.testUserPermission(player, "OWNER"))) {
-        throw new Error("Выбранный игрок больше не владелец персонажа.");
-      }
-      if (playerId) grants[actor.id] = playerId;
+      if (!canManageAccess() || !isWorldCharacter(actor)) throw new Error("Недостаточно прав для настройки лаборатории.");
+      if (enabled) grants[actor.id] = true;
       else delete grants[actor.id];
     });
-    ui.notifications.info(playerId ? "Доступ к лаборатории выдан." : "Назначение снято.");
+    ui.notifications.info(enabled ? "Лаборатория выдана персонажу." : "Лаборатория отключена; записи сохранены.");
   }
 
-  function sheetAction(label, icon, action) {
+  function sheetAction(action, label, icon, onClick) {
     return {
-      label, icon,
+      action, label, icon,
       onClick: async () => {
         try {
-          await action();
+          await onClick();
         } catch (error) {
           console.error(TITLE, error);
           ui.notifications.error(`${label}: ${error.message}`);
@@ -1379,60 +1489,54 @@
     };
   }
 
-  function sheetButton(doc, { label, icon, onClick }) {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    const glyph = doc.createElement("i");
-    glyph.className = icon;
-    glyph.setAttribute("aria-hidden", "true");
-    button.append(glyph);
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      button.disabled = true;
-      try {
-        await onClick();
-      } finally {
-        button.disabled = false;
-      }
-    });
-    return button;
-  }
-
   function addNotebookControls(sheet, controls) {
-    const actor = sheet.actor;
-    if (!game.user.isGM || !isWorldCharacter(actor)) return;
-    if (hasAccess(actor)) controls.push(sheetAction("Моя лаборатория", ICON, () => openNotebook(actor)));
-    if (!canManageAccess()) return;
-    controls.push(sheetAction("Доступ к лаборатории", "fa-solid fa-user-gear", () => configureAccess(actor)));
-    const player = assignedOwner(actor);
-    if (player && player.id !== game.user.id && hasAccess(actor, player.id)) {
-      controls.push(sheetAction(`Посмотреть лабораторию: ${player.name}`, "fa-solid fa-eye",
-        () => openNotebook(actor, player.id)));
+    const actor = sheet.actor ?? sheet.document;
+    if (!isWorldCharacter(actor)) return;
+    if (hasAccess(actor) && !tidyApi?.isTidy5eSheet?.(sheet)) {
+      controls.push(sheetAction("ar-open-laboratory", TITLE, ICON, () => openNotebook(actor)));
+    }
+    if (canManageAccess()) {
+      const label = laboratoryEnabled(actor) ? "Убрать лабораторию" : "Выдать лабораторию";
+      controls.push(sheetAction("ar-configure-access", label, "fa-solid fa-user-gear", () => toggleLaboratory(actor)));
     }
   }
 
-  function renderSheetActions(sheet) {
-    const actor = sheet.actor;
-    const header = sheet.window?.header;
-    if (!header) return;
-    header.querySelector(".ar-sheet-actions")?.remove();
-    if (!isWorldCharacter(actor) || assignedOwner(actor)?.id !== game.user.id) return;
-    const doc = header.ownerDocument;
-    const actions = doc.createElement("div");
-    actions.className = "ar-sheet-actions";
-    actions.append(sheetButton(doc, sheetAction(TITLE, ICON, () => openNotebook(actor))));
-    const close = sheet.window.close;
-    if (close && header.contains(close)) close.before(actions);
-    else header.append(actions);
+  function renderTidyNotebook({ app, tabContentsElement }) {
+    mountActorNotebook(tabContentsElement?.querySelector("[data-ar-notebook]"), app.actor ?? app.document);
   }
 
+  Hooks.once("tidy5e-sheet.ready", (api) => {
+    tidyApi = api;
+    api.registerCharacterTab(new api.models.HtmlTab({
+      title: "Лаборатория",
+      tabId: TAB_ID,
+      iconClass: ICON,
+      enabled: ({ actor, document }) => hasAccess(actor ?? document),
+      html: NOTEBOOK_ROOT,
+      onRender: renderTidyNotebook,
+    }));
+  });
+
+  // Tidy's explicit per-sheet or world tab order can exclude newly registered tabs.
+  // Place this actor-granted tab in the current render without rewriting user preferences.
+  Hooks.on("tidy5e-sheet.prepareSheetContext", (actor, app, context) => {
+    if (!tidyApi?.isTidy5eSheet?.(app) || !hasAccess(actor) || !Array.isArray(context.tabs)) return;
+    if (!context.tabs.some((tab) => tab.id === TAB_ID)) {
+      context.tabs.push({
+        id: TAB_ID, title: "Лаборатория", iconClass: ICON,
+        content: { type: "html", html: NOTEBOOK_ROOT, renderScheme: "handlebars", cssClass: "" },
+        onRender: renderTidyNotebook,
+      });
+    }
+  });
+
   function refreshAccess() {
-    for (const app of foundry.applications.instances.values()) {
-      if (app instanceof ActorSheetV2) renderSheetActions(app);
-      if (app instanceof ResearchNotebook && !hasAccess(app.actor, app.ownerId)) void app.close();
+    for (const app of [...foundry.applications.instances.values()]) {
+      if ((app instanceof ActorSheetV2 || tidyApi?.isTidy5eSheet?.(app)) &&
+          app.rendered && isWorldCharacter(app.actor ?? app.document)) {
+        void app.render({ force: false }).catch((error) => console.error(TITLE, error));
+      }
+      if (app instanceof ResearchNotebook && !hasAccess(app.actor)) void app.close();
     }
   }
 
@@ -1446,7 +1550,6 @@
   });
 
   Hooks.on("getHeaderControlsActorSheetV2", addNotebookControls);
-  Hooks.on("renderActorSheetV2", renderSheetActions);
   Hooks.on("updateActor", (_actor, changes) => {
     if ("ownership" in changes) refreshAccess();
   });
