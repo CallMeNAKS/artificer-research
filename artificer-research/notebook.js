@@ -9,6 +9,8 @@
   const outcomes = { success: "Получилось", failure: "Не получилось", retry: "Нужен повтор" };
   const referenceTypes = new Set(["Item", "JournalEntry", "JournalEntryPage"]);
   const ALL_ENTRIES = "all";
+  const JSON_VERSION = 1;
+  const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_MINUTES = 5_999_999;
   const COVER_TYPES = "image/png,image/jpeg,image/webp";
   const MAX_COVER_LENGTH = 60_000;
@@ -115,8 +117,8 @@
     } catch {
       throw new RangeError("В файле некорректный JSON.");
     }
-    if (data?.format !== MODULE_ID || data.version !== 1) {
-      throw new RangeError("Нужен JSON для «Лаборатории изобретателя», версия формата 1.");
+    if (data?.format !== MODULE_ID || data.version !== JSON_VERSION) {
+      throw new RangeError(`Нужен JSON для «Лаборатории изобретателя», версия формата ${JSON_VERSION}.`);
     }
 
     function field(value, maxLength, label) {
@@ -572,6 +574,7 @@
           ${canEdit ? `<div class="ar-project-tools">
             <button type="button" class="ar-primary" data-ar="new-project">+ Новый проект</button>
             <button type="button" data-ar="import-file">Импорт JSON</button>
+            <button type="button" data-ar="export-file">Экспорт JSON</button>
           </div>
           <input type="file" class="ar-import-file" accept=".json,application/json" hidden>
           ${store.hasLegacy?.() ? '<button type="button" data-ar="import-legacy">Перенести прежние исследования</button>' : ""}` : ""}
@@ -613,7 +616,7 @@
       projects = store.read();
       if (!Array.isArray(projects)) throw new TypeError("Expected a list of research projects");
     } catch (error) {
-      if (canEdit) root.querySelector("[data-ar=new-project]").disabled = true;
+      for (const button of root.querySelectorAll(".ar-project-tools button")) button.disabled = true;
       message.textContent = "Не удалось открыть сохранённый журнал.";
       console.error(TITLE, error);
       return;
@@ -893,13 +896,45 @@
       }
     }
 
+    function exportProjects() {
+      try {
+        const savedProjects = store.read();
+        if (!Array.isArray(savedProjects)) throw new TypeError("Expected a list of research projects");
+        if (!savedProjects.length) {
+          message.textContent = "В этом журнале пока нет проектов для экспорта.";
+          return;
+        }
+
+        const data = { format: MODULE_ID, version: JSON_VERSION, name: store.label.slice(0, 160), projects: savedProjects };
+        const file = new Blob([JSON.stringify(data)], { type: "application/json" });
+        const download = root.ownerDocument.createElement("a");
+        download.hidden = true;
+        download.download = `${MODULE_ID}-${new Date().toISOString().slice(0, 10)}.json`;
+        const url = URL.createObjectURL(file);
+        try {
+          download.href = url;
+          root.ownerDocument.body.append(download);
+          download.click();
+        } finally {
+          download.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        message.textContent = file.size > MAX_IMPORT_BYTES
+          ? "Файл скачивается, но превышает лимит импорта (5 МБ)."
+          : `Проектов в файле: ${savedProjects.length}.`;
+      } catch (error) {
+        message.textContent = error instanceof RangeError ? error.message : "Не удалось экспортировать журнал.";
+        console.error(TITLE, error);
+      }
+    }
+
     fileInput?.addEventListener("change", async () => {
       const file = fileInput.files[0];
       fileInput.value = "";
       if (!file) return;
       let imported;
       try {
-        if (file.size > 5 * 1024 * 1024) throw new RangeError("Файл импорта больше 5 МБ.");
+        if (file.size > MAX_IMPORT_BYTES) throw new RangeError("Файл импорта больше 5 МБ.");
         imported = parseImport(await file.text());
       } catch (error) {
         message.textContent = error instanceof RangeError ? error.message : "Не удалось прочитать файл.";
@@ -1048,6 +1083,9 @@
           break;
         case "import-file":
           fileInput.click();
+          break;
+        case "export-file":
+          if (canEdit) exportProjects();
           break;
         case "import-legacy":
           showEditor("Перенести прежние исследования?", `
